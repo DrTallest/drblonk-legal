@@ -24,6 +24,7 @@ h2{font-size:16px;margin:0}
 <main>
 <div class="note" id="info">Approve each video once. At its scheduled time it is published to the TikTok account shown above, using exactly the settings you choose here.</div>
 <div id="list"></div>
+<h2 style="margin:28px 0 10px">Recently posted on TikTok</h2><div id="posted" class="status">Loading...</div>
 </main>
 <script>
 const API = 'http://127.0.0.1:8787';
@@ -54,6 +55,16 @@ async function load() {
   const list = document.getElementById('list'); list.innerHTML = '';
   if (!items.length) list.append(el('<div class="note">No videos waiting. New episodes appear here when they are built.</div>'));
   items.forEach((it) => list.append(card(it)));
+  loadPosted();
+}
+
+async function loadPosted() {
+  const box = document.getElementById('posted');
+  try {
+    const { videos, error } = await fetch(q('/api/posted')).then((r) => r.json());
+    if (error) throw new Error(error);
+    box.innerHTML = videos.length ? videos.map((v) => `<div style="margin:4px 0"><a href="${esc(v.share_url)}" target="_blank">${esc(v.title || v.video_description || v.id)}</a> ${v.view_count != null ? ' - ' + v.view_count + ' views' : ''}</div>`).join('') : 'No public posts yet.';
+  } catch (e) { box.textContent = 'Could not load posts (' + e.message + ')'; }
 }
 
 function card(it) {
