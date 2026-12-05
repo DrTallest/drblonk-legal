@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DrBlonk Publisher - TikTok</title>
+<style>
+:root{--line:#e3e3e6;--muted:#6b6b72;--accent:#fe2c55}
+*{box-sizing:border-box}body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#f6f6f8;color:#161823}
+header{background:#fff;border-bottom:1px solid var(--line);padding:14px 24px;display:flex;align-items:center;gap:14px}
+header h1{font-size:18px;margin:0;flex:1}.acct{display:flex;align-items:center;gap:10px;font-size:14px}
+.acct img{width:36px;height:36px;border-radius:50%;background:#ddd}main{max-width:1100px;margin:24px auto;padding:0 20px}
+.note{background:#fff7e0;border:1px solid #f1d58a;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px}
+.err{background:#ffe8ea;border-color:#f3a3ad}.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px;display:grid;grid-template-columns:220px 1fr;gap:22px}
+video{width:220px;aspect-ratio:9/16;border-radius:8px;background:#000}label.f{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+textarea{width:100%;min-height:86px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:14px}
+select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.row{display:flex;gap:22px;flex-wrap:wrap;font-size:14px}.row label{display:flex;gap:6px;align-items:center}
+.dis{color:#aaa}.sub{font-size:13px;color:var(--muted);margin:4px 0 0 24px}.consent{font-size:13px;color:var(--muted);margin-top:14px}
+.consent a{color:#161823}button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:600;font-size:14px;cursor:pointer}
+button[disabled]{background:#f3a6b6;cursor:not-allowed}button.ghost{background:#fff;color:#161823;border:1px solid var(--line)}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#e6f7ee;color:#0a7a3e;margin-left:8px}
+.actions{display:flex;gap:10px;margin-top:14px;align-items:center}.status{font-size:13px;color:var(--muted)}
+h2{font-size:16px;margin:0}
+</style></head><body>
+<header><h1>DrBlonk Publisher</h1><div class="acct" id="acct">Connecting to TikTok...</div></header>
+<main>
+<div class="note" id="info">Approve each video once. At its scheduled time it is published to the TikTok account shown above, using exactly the settings you choose here.</div>
+<div id="list"></div>
+</main>
+<script>
+const API = 'http://127.0.0.1:8787';
+const CH = new URLSearchParams(location.search).get('channel') || '';
+const q = (p) => `${API}${p}${p.includes('?') ? '&' : '?'}channel=${encodeURIComponent(CH)}`;
+const PRIV = {PUBLIC_TO_EVERYONE:'Everyone', MUTUAL_FOLLOW_FRIENDS:'Friends', FOLLOWER_OF_CREATOR:'Followers', SELF_ONLY:'Only me'};
+let creator = null;
+const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function load() {
+  try {
+    creator = await fetch(q('/api/creator')).then((r) => r.json());
+    if (creator.error) throw new Error(creator.error);
+  } catch (e) {
+    document.getElementById('acct').textContent = 'Not connected';
+    const i = document.getElementById('info'); i.className = 'note err';
+    i.textContent = 'Cannot reach the publisher on this computer or TikTok account (' + e.message + '). Start it with: node publish/tiktok-approve.mjs';
+    return;
+  }
+  document.getElementById('acct').innerHTML =
+    `${creator.creator_avatar_url ? `<img src="${esc(creator.creator_avatar_url)}" alt="">` : ''}<span>Posting to <b>${esc(creator.creator_nickname || creator.creator_username)}</b>${creator.creator_username ? ' (@' + esc(creator.creator_username) + ')' : ''}</span>`;
+  if (creator.can_post === false) {
+    const i = document.getElementById('info'); i.className = 'note err';
+    i.textContent = 'TikTok says this account cannot post more right now (daily limit reached). Try again later.';
+  }
+  const { items } = await fetch(q('/api/queue')).then((r) => r.json());
+  const list = document.getElementById('list'); list.innerHTML = '';
+  if (!items.length) list.append(el('<div class="note">No videos waiting. New episodes appear here when they are built.</div>'));
+  items.forEach((it) => list.append(card(it)));
+}
+
+function card(it) {
+  const a = it.approval || {};
+  const max = creator.max_video_post_duration_sec;
+  const tooLong = max && it.seconds && it.seconds > max;
+  const opts = (creator.privacy_level_options || []).map((p) =>
+    `<option value="${p}" ${a.privacy_level === p ? 'selected' : ''}>${PRIV[p] || p}</option>`).join('');
+  const tog = (k, label, disabled) => `<label class="${disabled ? 'dis' : ''}"><input type="checkbox" data-k="${k}" ${a[k] ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${label}</label>`;
+  const c = el(`<div class="card">
+    <video src="${API}/video/${it.ep}" controls preload="metadata" playsinline></video>
+    <div>
+      <h2>${esc(it.title)} ${it.approval ? '<span class="badge">Approved</span>' : ''}</h2>
+      <div class="status">${it.ep} - ${it.seconds ? it.seconds + ' s' : ''}${tooLong ? ` - longer than this account's ${max} s limit` : ''}</div>
+      <label class="f">Caption</label><textarea data-k="caption">${esc(a.caption || it.caption)}</textarea>
+      <label class="f">Who can view this video</label>
+      <select data-k="privacy_level"><option value="" ${a.privacy_level ? '' : 'selected'} disabled>Select privacy level</option>${opts}</select>
+      <label class="f">Allow users to</label>
+      <div class="row">${tog('allow_comment', 'Comment', creator.comment_disabled)}${tog('allow_duet', 'Duet', creator.duet_disabled)}${tog('allow_stitch', 'Stitch', creator.stitch_disabled)}</div>
+      <label class="f">Disclose video content</label>
+      <div class="row"><label><input type="checkbox" data-k="commercial" ${a.brand_content_toggle || a.brand_organic_toggle ? 'checked' : ''}> This video promotes a brand, product or service</label></div>
+      <div data-sec="brand" style="display:none">
+        <div class="row" style="margin-top:8px"><label><input type="checkbox" data-k="brand_organic_toggle" ${a.brand_organic_toggle ? 'checked' : ''}> Your brand</label>
+        <label><input type="checkbox" data-k="brand_content_toggle" ${a.brand_content_toggle ? 'checked' : ''}> Branded content</label></div>
+        <div class="sub" data-sec="label"></div>
+      </div>
+      <div class="consent" data-sec="consent"></div>
+      <div class="actions"><button data-act="approve">${it.approval ? 'Update approval' : 'Approve for scheduled posting'}</button>
+        ${it.approval ? '<button class="ghost" data-act="unapprove">Remove approval</button><button class="ghost" data-act="now">Post now</button>' : ''}
+        <span class="status" data-sec="msg"></span></div>
+    </div></div>`);
+  const $ = (s) => c.querySelector(s), val = (k) => $(`[data-k="${k}"]`);
+  function refresh() {
+    const com = val('commercial').checked, branded = val('brand_content_toggle').checked, own = val('brand_organic_toggle').checked;
+    $('[data-sec="brand"]').style.display = com ? '' : 'none';
+    const self = [...val('privacy_level').options].find((o) => o.value === 'SELF_ONLY');
+    if (self) { self.disabled = com && branded; if (self.disabled && val('privacy_level').value === 'SELF_ONLY') val('privacy_level').value = ''; }
+    $('[data-sec="label"]').textContent = !com ? '' : branded ? "Your video will be labeled 'Paid partnership'. Branded content can't be private."
+      : own ? "Your video will be labeled 'Promotional content'." : 'Choose at least one option.';
+    $('[data-sec="consent"]').innerHTML = com && branded
+      ? 'By posting, you agree to TikTok\'s <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank">Branded Content Policy</a> and <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>.'
+      : 'By posting, you agree to TikTok\'s <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>.';
+    $('[data-act="approve"]').disabled = !val('privacy_level').value || (com && !branded && !own) || tooLong || creator.can_post === false;
+  }
+  c.addEventListener('change', refresh); refresh();
+  c.addEventListener('click', async (ev) => {
+    const act = ev.target.dataset.act; if (!act) return;
+    const msg = $('[data-sec="msg"]'); msg.textContent = 'Working...';
+    const com = val('commercial').checked;
+    const payload = { ep: it.ep, caption: val('caption').value, privacy_level: val('privacy_level').value,
+      allow_comment: val('allow_comment').checked, allow_duet: val('allow_duet').checked, allow_stitch: val('allow_stitch').checked,
+      brand_organic_toggle: com && val('brand_organic_toggle').checked, brand_content_toggle: com && val('brand_content_toggle').checked };
+    const path = act === 'approve' ? '/api/approve' : act === 'unapprove' ? '/api/unapprove' : '/api/post-now';
+    if (act === 'now') await fetch(q('/api/approve'), { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const r = await fetch(q(path), { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) }).then((x) => x.json());
+    if (r.error) { msg.textContent = r.error; return; }
+    msg.textContent = act === 'now' ? 'Sent to TikTok. It can take a few minutes to process and appear on the profile.' : 'Saved.';
+    if (act !== 'now') setTimeout(load, 600);
+  });
+  return c;
+}
+load();
+</script>
+</body></html>
